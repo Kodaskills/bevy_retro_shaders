@@ -1,5 +1,18 @@
 # Changelog
 
+## [0.2.1](https://github.com/Kodaskills/bevy_retro_shaders/compare/bevy_retro_shaders-v0.2.0...bevy_retro_shaders-v0.2.1) (2026-12-03)
+
+
+### Features
+
+* **crt:** add `Reflect` to `CrtSettings` and `CrtGlitch` ([#28](https://github.com/Kodaskills/bevy_retro_shaders/issues/28)) ([fc33f6a](https://github.com/Kodaskills/bevy_retro_shaders/commit/fc33f6a53f6924190c94742eeea619e8b8c2a4ac))
+* **crt:** opt-in CRT pass over UI per camera ([#36](https://github.com/Kodaskills/bevy_retro_shaders/issues/36)) ([921d6a7](https://github.com/Kodaskills/bevy_retro_shaders/commit/921d6a7a8e898cb9be9dc982dbbea2a8e1491fda))
+
+
+### Miscellaneous
+
+* pin next release to 0.2.1 ([b15169a](https://github.com/Kodaskills/bevy_retro_shaders/commit/b15169a19a0984a234d56fc5b6c23a65103411da))
+
 ## [0.2.0](https://github.com/Kodaskills/bevy_retro_shaders/compare/bevy_retro_shaders-v0.1.1...bevy_retro_shaders-v0.2.0) (2026-06-26)
 
 
