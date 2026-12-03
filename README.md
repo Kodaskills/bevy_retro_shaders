@@ -124,6 +124,7 @@ Add to any `Camera2d` or `Camera3d` entity to enable the effect.
 | `glitch_intensity` | `0.0` | Auto-updated at runtime by `update_crt_glitch` |
 | `glitch_seed` | `0.0` | Auto-updated at runtime |
 | `glitch_flags` | `0.0` | Auto-updated at runtime (bitmask) |
+| `cover_ui` | `0` | `1` = the effect also covers this camera's UI (see [Render Pipeline Position](#-render-pipeline-position)) |
 
 ### `CrtGlitch`
 
@@ -234,7 +235,30 @@ The CRT effect runs as a post-process system in both pipelines:
 | `Core2d` | `PostProcess` set (after bloom/tonemapping, before egui) |
 | `Core3d` | `PostProcess` set (after bloom/tonemapping) |
 
-UI (egui, Bevy UI) is rendered **after** the CRT pass — the overlay is never affected by the effect.
+By default UI (egui, Bevy UI) is rendered **after** the CRT pass, so the overlay is not affected by the effect.
+
+To run the effect over the UI too, set `cover_ui: 1` on the camera's `CrtSettings`. That camera then skips the pass above and is handled by `CrtCoverUiSystems`, a render set placed after `PostProcess` and before upscaling. The crate does not know which UI library you use, so order the set after your UI render system:
+
+Use the schedule matching the camera: `Core2d` for `Camera2d`, `Core3d` for `Camera3d` (both if you have both).
+
+```rust
+use bevy::core_pipeline::{Core2d, Core3d};
+use bevy::render::RenderApp;
+use bevy_retro_shaders::CrtCoverUiSystems;
+
+if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
+    // Camera3d + bevy_egui:
+    render_app.configure_sets(Core3d, CrtCoverUiSystems.after(bevy_egui::render::egui_pass));
+    // Camera2d + Bevy UI:
+    render_app.configure_sets(Core2d, CrtCoverUiSystems.after(bevy::ui_render::ui_pass));
+}
+```
+
+If `cover_ui` is set but the set is not ordered after your UI system, the UI may or may not be covered from one run to the next. Using both egui and Bevy UI? Order it after both passes.
+
+Only UI drawn on the camera carrying `CrtSettings` is covered. Bevy UI goes to the highest-order camera by default: with a separate UI camera on top, put `CrtSettings` there or point the UI at the CRT camera with `UiTargetCamera`.
+
+Toggling `cover_ui` at runtime is fine; the ordering itself is fixed when the app is built. Input is not remapped: with `curvature` above zero, clicks land where the UI is drawn without distortion.
 
 ---
 
