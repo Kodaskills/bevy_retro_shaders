@@ -6,6 +6,7 @@ use bevy::asset::{embedded_asset, load_embedded_asset};
 use bevy::{
     core_pipeline::{
         schedule::{Core2d, Core2dSystems, Core3d, Core3dSystems},
+        upscaling::upscaling,
         FullscreenShader,
     },
     prelude::*,
@@ -45,11 +46,20 @@ pub struct CrtSettings {
     pub glitch_seed: f32,
     /// Bitmask: bit0=horizontal_shift, bit1=rgb_split, bit2=noise, bit3=freeze
     pub glitch_flags: f32,
-    // 4 × f32 padding → 12 × f32 = 48 bytes (multiple of 16, required by WebGL2)
+    // 4 × f32 padding (kept for API stability)
     pub _padding: f32,
     pub _padding2: f32,
     pub _padding3: f32,
     pub _padding4: f32,
+    /// Opt-in: `1` also covers the UI drawn on this camera, `0` (default) leaves UI crisp.
+    /// When non-zero, the effect runs in [`CrtCoverUiSystems`] instead of the pre-UI pass;
+    /// the app must order that set after its own UI render system. A `u32` because WGSL
+    /// uniforms cannot hold `bool`.
+    pub cover_ui: u32,
+    // 3 × f32 padding → 16 × 4 bytes = 64 bytes (multiple of 16, required by WebGL2)
+    pub _padding5: f32,
+    pub _padding6: f32,
+    pub _padding7: f32,
 }
 
 impl Default for CrtSettings {
@@ -67,6 +77,10 @@ impl Default for CrtSettings {
             _padding2: 0.0,
             _padding3: 0.0,
             _padding4: 0.0,
+            cover_ui: 0,
+            _padding5: 0.0,
+            _padding6: 0.0,
+            _padding7: 0.0,
         }
     }
 }
@@ -130,6 +144,13 @@ impl CrtGlitch {
         }
     }
 }
+
+/// Render-world set (in both `Core2d` and `Core3d`) running the CRT pass for cameras with
+/// [`CrtSettings::cover_ui`] set. It runs after the core post-process and before upscaling;
+/// order it after your UI render system so the UI is covered too, e.g.
+/// `render_app.configure_sets(Core2d, CrtCoverUiSystems.after(bevy_egui::render::egui_pass))`.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CrtCoverUiSystems;
 
 pub struct CrtPlugin;
 
@@ -196,6 +217,22 @@ impl Plugin for CrtPlugin {
 
         render_app.add_systems(Core2d, crt_post_process.in_set(Core2dSystems::PostProcess));
         render_app.add_systems(Core3d, crt_post_process.in_set(Core3dSystems::PostProcess));
+
+        render_app
+            .configure_sets(
+                Core2d,
+                CrtCoverUiSystems
+                    .after(Core2dSystems::PostProcess)
+                    .before(upscaling),
+            )
+            .configure_sets(
+                Core3d,
+                CrtCoverUiSystems
+                    .after(Core3dSystems::PostProcess)
+                    .before(upscaling),
+            )
+            .add_systems(Core2d, crt_cover_ui_post_process.in_set(CrtCoverUiSystems))
+            .add_systems(Core3d, crt_cover_ui_post_process.in_set(CrtCoverUiSystems));
     }
 }
 
@@ -240,18 +277,66 @@ fn update_crt_glitch(time: Res<Time>, mut query: Query<(&mut CrtSettings, &mut C
 #[derive(Component)]
 struct ViewCrtPipeline(CachedRenderPipelineId);
 
+type CrtViewQuery<'w, 's> = ViewQuery<
+    'w,
+    's,
+    (
+        &'static ViewTarget,
+        &'static ViewCrtPipeline,
+        &'static DynamicUniformIndex<CrtSettings>,
+        &'static CrtSettings,
+    ),
+>;
+
+/// Pre-UI pass: cameras that did not opt into `cover_ui`.
 fn crt_post_process(
-    view: ViewQuery<(
-        &ViewTarget,
-        &ViewCrtPipeline,
-        &DynamicUniformIndex<CrtSettings>,
-    )>,
+    view: CrtViewQuery,
+    pipeline_cache: Res<PipelineCache>,
+    crt_pipeline: Res<CrtPipeline>,
+    settings_uniforms: Res<ComponentUniforms<CrtSettings>>,
+    ctx: RenderContext,
+) {
+    run_crt_pass(
+        view,
+        false,
+        pipeline_cache,
+        crt_pipeline,
+        settings_uniforms,
+        ctx,
+    );
+}
+
+/// Post-UI pass ([`CrtCoverUiSystems`]): cameras with `cover_ui` set.
+fn crt_cover_ui_post_process(
+    view: CrtViewQuery,
+    pipeline_cache: Res<PipelineCache>,
+    crt_pipeline: Res<CrtPipeline>,
+    settings_uniforms: Res<ComponentUniforms<CrtSettings>>,
+    ctx: RenderContext,
+) {
+    run_crt_pass(
+        view,
+        true,
+        pipeline_cache,
+        crt_pipeline,
+        settings_uniforms,
+        ctx,
+    );
+}
+
+fn run_crt_pass(
+    view: CrtViewQuery,
+    cover_ui_pass: bool,
     pipeline_cache: Res<PipelineCache>,
     crt_pipeline: Res<CrtPipeline>,
     settings_uniforms: Res<ComponentUniforms<CrtSettings>>,
     mut ctx: RenderContext,
 ) {
-    let (view_target, view_pipeline, settings_index) = view.into_inner();
+    let (view_target, view_pipeline, settings_index, settings) = view.into_inner();
+
+    if (settings.cover_ui != 0) != cover_ui_pass {
+        return;
+    }
 
     let Some(render_pipeline) = pipeline_cache.get_render_pipeline(view_pipeline.0) else {
         return;

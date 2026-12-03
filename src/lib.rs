@@ -5,4 +5,4 @@
 
 pub mod crt;
 
-pub use crt::{CrtGlitch, CrtPlugin, CrtSettings};
+pub use crt::{CrtCoverUiSystems, CrtGlitch, CrtPlugin, CrtSettings};

@@ -16,11 +16,16 @@ struct CrtSettings {
     glitch_intensity: f32,
     glitch_seed: f32,
     glitch_flags: f32,
-    // 4 × f32 padding → 12 × f32 = 48 bytes (multiple of 16, required by WebGL2)
     _padding: f32,
     _padding2: f32,
     _padding3: f32,
     _padding4: f32,
+    // Read on the CPU only (selects pre-UI vs post-UI pass); mirrored to keep the layout.
+    cover_ui: u32,
+    // 3 × f32 padding → 16 × 4 bytes = 64 bytes (multiple of 16, required by WebGL2)
+    _padding5: f32,
+    _padding6: f32,
+    _padding7: f32,
 }
 
 fn barrel_distort(uv: vec2<f32>, curvature: f32) -> vec2<f32> {
