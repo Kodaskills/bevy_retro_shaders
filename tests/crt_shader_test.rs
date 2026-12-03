@@ -12,4 +12,25 @@ fn crt_shader_is_plain_valid_wgsl() {
     )
     .validate(&module)
     .unwrap_or_else(|e| panic!("crt.wgsl fails validation: {e:?}"));
+
+    // The pipeline leaves the fragment entry point unnamed, so there must be exactly one, and it
+    // reads the `uv` that bevy's fullscreen vertex shader writes at `@location(0)`.
+    let fragments: Vec<_> = module
+        .entry_points
+        .iter()
+        .filter(|e| e.stage == naga::ShaderStage::Fragment)
+        .collect();
+    assert_eq!(fragments.len(), 1, "exactly one @fragment entry point");
+    let input = &module.types[fragments[0].function.arguments[0].ty];
+    let naga::TypeInner::Struct { members, .. } = &input.inner else {
+        panic!("fragment input must be the FullscreenVertexOutput struct");
+    };
+    let uv = members.iter().find(|m| m.name.as_deref() == Some("uv"));
+    assert!(
+        matches!(
+            uv.and_then(|m| m.binding.as_ref()),
+            Some(naga::Binding::Location { location: 0, .. })
+        ),
+        "fragment input `uv` must be at @location(0)"
+    );
 }

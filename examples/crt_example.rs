@@ -837,7 +837,8 @@ fn apply_tonemapping(
     }
     for entity in cameras.iter() {
         let tm = if !state.tonemapping_enabled {
-            // Identity curve. `None` would make bevy 0.20 warn every frame (dither left enabled).
+            // Identity curve. `None` warns on each change while dither is on (bevy 0.20), and egui
+            // marks `CrtState` changed every frame.
             Tonemapping::Linear
         } else {
             match state.tonemapping {
