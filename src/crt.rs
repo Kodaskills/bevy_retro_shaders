@@ -31,6 +31,7 @@ use bevy::{
 /// Add to a Camera2d entity to enable the CRT effect.
 /// Glitch fields are updated automatically by `update_crt_glitch` if `CrtGlitch` is also present.
 #[derive(Component, Clone, Copy, ExtractComponent, ShaderType, Reflect)]
+#[extract_app(RenderApp)]
 pub struct CrtSettings {
     /// Screen curvature: 0.0 = flat, ~0.1 = subtle CRT curve
     pub curvature: f32,
@@ -460,6 +461,9 @@ mod tests {
     use bevy::app::SubApp;
     use bevy::asset::io::embedded::EmbeddedAssetRegistry;
     use bevy::ecs::schedule::ScheduleLabel;
+
+    // These prove each edge exists, not that it is strict: cycle detection also counts weak
+    // edges (bevy 0.20 `chain_weak`). Every edge the crate adds is a strict `.after`/`.before`.
 
     /// Builds `CrtPlugin` into a bare render sub-app, runs `setup` on it, and reports whether
     /// the `label` schedule still builds. An order that contradicts the crate's is a cycle.
