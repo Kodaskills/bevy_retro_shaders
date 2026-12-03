@@ -729,8 +729,15 @@ fn ui_controls(
             }
         });
 
-    #[allow(deprecated)]
-    egui::Panel::bottom("shortcuts").show(&ctx, |eui| {
+    // Panels now attach to a `Ui`, not the `Context` (egui 0.36): give them the whole viewport.
+    let mut viewport_ui = egui::Ui::new(
+        ctx.clone(),
+        "viewport".into(),
+        egui::UiBuilder::new()
+            .layer_id(egui::LayerId::background())
+            .max_rect(ctx.viewport_rect()),
+    );
+    egui::Panel::bottom("shortcuts").show(&mut viewport_ui, |eui| {
         eui.with_layout(egui::Layout::top_down(egui::Align::Center), |eui| {
             eui.label(shortcuts_label());
         });
@@ -830,7 +837,8 @@ fn apply_tonemapping(
     }
     for entity in cameras.iter() {
         let tm = if !state.tonemapping_enabled {
-            Tonemapping::None
+            // Identity curve. `None` would make bevy 0.20 warn every frame (dither left enabled).
+            Tonemapping::Linear
         } else {
             match state.tonemapping {
                 1 => Tonemapping::Reinhard,

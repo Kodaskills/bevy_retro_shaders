@@ -1,7 +1,12 @@
 // CRT post-processing shader
 // Effects: barrel distortion, chromatic aberration, vignette, scanlines, glitch
 
-#import bevy_core_pipeline::fullscreen_vertex_shader::FullscreenVertexOutput
+// Bevy 0.20 no longer preprocesses `.wgsl` (no `#import`): mirror of the vertex output of
+// bevy_core_pipeline's fullscreen_vertex_shader.wesl, which `FullscreenShader` uses.
+struct FullscreenVertexOutput {
+    @builtin(position) position: vec4<f32>,
+    @location(0) uv: vec2<f32>,
+};
 
 @group(0) @binding(0) var screen_texture: texture_2d<f32>;
 @group(0) @binding(1) var screen_sampler: sampler;
