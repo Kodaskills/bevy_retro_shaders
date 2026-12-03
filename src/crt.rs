@@ -6,6 +6,8 @@ use bevy::asset::{embedded_asset, load_embedded_asset};
 use bevy::{
     core_pipeline::{
         schedule::{Core2d, Core2dSystems, Core3d, Core3dSystems},
+        tonemapping::tonemapping,
+        upscaling::upscaling,
         FullscreenShader,
     },
     prelude::*,
@@ -45,11 +47,20 @@ pub struct CrtSettings {
     pub glitch_seed: f32,
     /// Bitmask: bit0=horizontal_shift, bit1=rgb_split, bit2=noise, bit3=freeze
     pub glitch_flags: f32,
-    // 4 × f32 padding → 12 × f32 = 48 bytes (multiple of 16, required by WebGL2)
+    // 4 × f32 padding (kept for API stability)
     pub _padding: f32,
     pub _padding2: f32,
     pub _padding3: f32,
     pub _padding4: f32,
+    /// Opt-in: any non-zero value also covers the UI drawn on this camera; `0` (default)
+    /// leaves the UI crisp. When non-zero, the effect runs in [`CrtCoverUiSystems`] instead of
+    /// the pre-UI pass. Input is not remapped: with `curvature` above zero, clicks near the
+    /// edges miss the distorted widgets. A `u32` because WGSL uniforms cannot hold `bool`.
+    pub cover_ui: u32,
+    // 3 × f32 padding → 16 × 4 bytes = 64 bytes (multiple of 16, required by WebGL2)
+    pub _padding5: f32,
+    pub _padding6: f32,
+    pub _padding7: f32,
 }
 
 impl Default for CrtSettings {
@@ -67,6 +78,10 @@ impl Default for CrtSettings {
             _padding2: 0.0,
             _padding3: 0.0,
             _padding4: 0.0,
+            cover_ui: 0,
+            _padding5: 0.0,
+            _padding6: 0.0,
+            _padding7: 0.0,
         }
     }
 }
@@ -131,6 +146,14 @@ impl CrtGlitch {
     }
 }
 
+/// Render-world set (in both `Core2d` and `Core3d`) running the CRT pass for cameras with
+/// [`CrtSettings::cover_ui`] set. It runs after the core post-process and before upscaling.
+/// The crate orders it after Bevy UI (`bevy_ui` feature) and egui (`egui` feature); for any
+/// other UI library, order it after that library's render system, e.g.
+/// `render_app.configure_sets(Core2d, CrtCoverUiSystems.after(my_ui_pass))`.
+#[derive(SystemSet, Debug, Clone, PartialEq, Eq, Hash)]
+pub struct CrtCoverUiSystems;
+
 pub struct CrtPlugin;
 
 impl Default for CrtPlugin {
@@ -194,8 +217,53 @@ impl Plugin for CrtPlugin {
 
         render_app.add_systems(Render, prepare_crt_pipelines.in_set(RenderSystems::Prepare));
 
-        render_app.add_systems(Core2d, crt_post_process.in_set(Core2dSystems::PostProcess));
-        render_app.add_systems(Core3d, crt_post_process.in_set(Core3dSystems::PostProcess));
+        // After tonemapping so `cover_ui` never changes which input (HDR vs tonemapped) is read.
+        let pre_ui_2d = crt_post_process
+            .in_set(Core2dSystems::PostProcess)
+            .after(tonemapping);
+        let pre_ui_3d = crt_post_process
+            .in_set(Core3dSystems::PostProcess)
+            .after(tonemapping);
+        #[cfg(feature = "egui")]
+        let (pre_ui_2d, pre_ui_3d) = {
+            use bevy_egui::render::egui_pass;
+            (pre_ui_2d.before(egui_pass), pre_ui_3d.before(egui_pass))
+        };
+
+        render_app
+            .add_systems(Core2d, pre_ui_2d)
+            .add_systems(Core3d, pre_ui_3d)
+            .configure_sets(
+                Core2d,
+                CrtCoverUiSystems
+                    .after(Core2dSystems::PostProcess)
+                    .before(upscaling),
+            )
+            .configure_sets(
+                Core3d,
+                CrtCoverUiSystems
+                    .after(Core3dSystems::PostProcess)
+                    .before(upscaling),
+            )
+            .add_systems(Core2d, crt_cover_ui_post_process.in_set(CrtCoverUiSystems))
+            .add_systems(Core3d, crt_cover_ui_post_process.in_set(CrtCoverUiSystems));
+
+        #[cfg(feature = "bevy_ui")]
+        {
+            use bevy::ui_render::ui_pass;
+            render_app
+                .configure_sets(Core2d, CrtCoverUiSystems.after(ui_pass))
+                .configure_sets(Core3d, CrtCoverUiSystems.after(ui_pass));
+        }
+
+        // egui sits between the two passes: crisp by default, covered with `cover_ui`.
+        #[cfg(feature = "egui")]
+        {
+            use bevy_egui::render::egui_pass;
+            render_app
+                .configure_sets(Core2d, CrtCoverUiSystems.after(egui_pass))
+                .configure_sets(Core3d, CrtCoverUiSystems.after(egui_pass));
+        }
     }
 }
 
@@ -240,18 +308,66 @@ fn update_crt_glitch(time: Res<Time>, mut query: Query<(&mut CrtSettings, &mut C
 #[derive(Component)]
 struct ViewCrtPipeline(CachedRenderPipelineId);
 
+type CrtViewQuery<'w, 's> = ViewQuery<
+    'w,
+    's,
+    (
+        &'static ViewTarget,
+        &'static ViewCrtPipeline,
+        &'static DynamicUniformIndex<CrtSettings>,
+        &'static CrtSettings,
+    ),
+>;
+
+/// Pre-UI pass: cameras that did not opt into `cover_ui`.
 fn crt_post_process(
-    view: ViewQuery<(
-        &ViewTarget,
-        &ViewCrtPipeline,
-        &DynamicUniformIndex<CrtSettings>,
-    )>,
+    view: CrtViewQuery,
+    pipeline_cache: Res<PipelineCache>,
+    crt_pipeline: Res<CrtPipeline>,
+    settings_uniforms: Res<ComponentUniforms<CrtSettings>>,
+    ctx: RenderContext,
+) {
+    run_crt_pass(
+        view,
+        false,
+        pipeline_cache,
+        crt_pipeline,
+        settings_uniforms,
+        ctx,
+    );
+}
+
+/// Post-UI pass ([`CrtCoverUiSystems`]): cameras with `cover_ui` set.
+fn crt_cover_ui_post_process(
+    view: CrtViewQuery,
+    pipeline_cache: Res<PipelineCache>,
+    crt_pipeline: Res<CrtPipeline>,
+    settings_uniforms: Res<ComponentUniforms<CrtSettings>>,
+    ctx: RenderContext,
+) {
+    run_crt_pass(
+        view,
+        true,
+        pipeline_cache,
+        crt_pipeline,
+        settings_uniforms,
+        ctx,
+    );
+}
+
+fn run_crt_pass(
+    view: CrtViewQuery,
+    cover_ui_pass: bool,
     pipeline_cache: Res<PipelineCache>,
     crt_pipeline: Res<CrtPipeline>,
     settings_uniforms: Res<ComponentUniforms<CrtSettings>>,
     mut ctx: RenderContext,
 ) {
-    let (view_target, view_pipeline, settings_index) = view.into_inner();
+    let (view_target, view_pipeline, settings_index, settings) = view.into_inner();
+
+    if (settings.cover_ui != 0) != cover_ui_pass {
+        return;
+    }
 
     let Some(render_pipeline) = pipeline_cache.get_render_pipeline(view_pipeline.0) else {
         return;
@@ -335,5 +451,131 @@ fn prepare_crt_pipelines(
     for (entity, view) in views.iter() {
         let pipeline_id = pipelines.specialize(&pipeline_cache, &crt_pipeline, view.target_format);
         commands.entity(entity).insert(ViewCrtPipeline(pipeline_id));
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use bevy::app::SubApp;
+    use bevy::asset::io::embedded::EmbeddedAssetRegistry;
+    use bevy::ecs::schedule::ScheduleLabel;
+
+    /// Builds `CrtPlugin` into a bare render sub-app, runs `setup` on it, and reports whether
+    /// the `label` schedule still builds. An order that contradicts the crate's is a cycle.
+    fn builds(label: impl ScheduleLabel, setup: impl FnOnce(&mut SubApp)) -> bool {
+        let mut app = App::new();
+        app.init_resource::<EmbeddedAssetRegistry>();
+        app.insert_sub_app(RenderApp, SubApp::new());
+        app.add_plugins(CrtPlugin);
+        let render_app = app.sub_app_mut(RenderApp);
+        setup(render_app);
+        let world = render_app.world_mut();
+        let mut schedule = world.resource_mut::<Schedules>().remove(label).unwrap();
+        schedule.initialize(world).is_ok()
+    }
+
+    /// The crate orders the CRT pass after an upstream system: `control` (upstream alone)
+    /// builds, and `reversed` (upstream forced after the CRT pass) makes a cycle.
+    fn ordered<L: ScheduleLabel + Clone>(
+        label: L,
+        control: impl FnOnce(&mut SubApp),
+        reversed: impl FnOnce(&mut SubApp),
+    ) -> bool {
+        assert!(
+            builds(label.clone(), control),
+            "control schedule must build"
+        );
+        !builds(label, reversed)
+    }
+
+    #[cfg(feature = "egui")]
+    fn for_both(check: impl Fn(bevy::ecs::intern::Interned<dyn ScheduleLabel>)) {
+        check(Core2d.intern());
+        check(Core3d.intern());
+    }
+
+    #[test]
+    fn pre_ui_pass_runs_after_tonemapping() {
+        assert!(ordered(
+            Core2d,
+            |r| {
+                r.add_systems(Core2d, tonemapping.in_set(Core2dSystems::PostProcess));
+            },
+            |r| {
+                r.add_systems(
+                    Core2d,
+                    tonemapping
+                        .in_set(Core2dSystems::PostProcess)
+                        .after(crt_post_process),
+                );
+            },
+        ));
+        assert!(ordered(
+            Core3d,
+            |r| {
+                r.add_systems(Core3d, tonemapping.in_set(Core3dSystems::PostProcess));
+            },
+            |r| {
+                r.add_systems(
+                    Core3d,
+                    tonemapping
+                        .in_set(Core3dSystems::PostProcess)
+                        .after(crt_post_process),
+                );
+            },
+        ));
+    }
+
+    #[cfg(feature = "bevy_ui")]
+    #[test]
+    fn cover_ui_pass_runs_after_bevy_ui() {
+        use bevy::ui_render::ui_pass;
+        assert!(ordered(
+            Core2d,
+            |r| {
+                r.add_systems(Core2d, ui_pass);
+            },
+            |r| {
+                r.add_systems(Core2d, ui_pass.after(CrtCoverUiSystems));
+            },
+        ));
+        assert!(ordered(
+            Core3d,
+            |r| {
+                r.add_systems(Core3d, ui_pass);
+            },
+            |r| {
+                r.add_systems(Core3d, ui_pass.after(CrtCoverUiSystems));
+            },
+        ));
+    }
+
+    #[cfg(feature = "egui")]
+    #[test]
+    fn egui_sits_between_the_two_crt_passes() {
+        use bevy_egui::render::egui_pass;
+        for_both(|label| {
+            // Default camera: egui drawn after the pre-UI pass, so panels stay crisp.
+            assert!(ordered(
+                label,
+                |r| {
+                    r.add_systems(label, egui_pass);
+                },
+                |r| {
+                    r.add_systems(label, egui_pass.before(crt_post_process));
+                },
+            ));
+            // `cover_ui` camera: the CRT pass runs after egui, so panels get the effect.
+            assert!(ordered(
+                label,
+                |r| {
+                    r.add_systems(label, egui_pass);
+                },
+                |r| {
+                    r.add_systems(label, egui_pass.after(CrtCoverUiSystems));
+                },
+            ));
+        });
     }
 }
