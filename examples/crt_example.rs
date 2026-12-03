@@ -3,7 +3,6 @@ use bevy::{
     core_pipeline::tonemapping::Tonemapping,
     post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter},
     prelude::*,
-    render::RenderApp,
 };
 use bevy_egui::{egui, EguiPlugin, EguiPrimaryContextPass};
 use bevy_retro_shaders::{CrtGlitch, CrtPlugin, CrtSettings};
@@ -214,23 +213,6 @@ fn append_key(job: &mut egui::text::LayoutJob, key: &str, label: &str, color: eg
     );
 }
 
-// ── Egui ordering ─────────────────────────────────────────────────────────────
-// Ensure egui draws after CRT so panels are not affected by the shader.
-
-struct EguiAfterCrtPlugin;
-
-impl Plugin for EguiAfterCrtPlugin {
-    fn build(&self, app: &mut App) {
-        let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
-            return;
-        };
-        render_app.configure_sets(
-            bevy::core_pipeline::Core2d,
-            bevy::core_pipeline::Core2dSystems::PostProcess.before(bevy_egui::render::egui_pass),
-        );
-    }
-}
-
 // ── Main ──────────────────────────────────────────────────────────────────────
 
 #[cfg(target_arch = "wasm32")]
@@ -287,7 +269,6 @@ fn run_app() {
 
     app.add_plugins(EguiPlugin::default())
         .add_plugins(CrtPlugin)
-        .add_plugins(EguiAfterCrtPlugin)
         .add_plugins(EguiEventsPlugin);
     #[cfg(target_arch = "wasm32")]
     app.add_plugins(analytics::AnalyticsPlugin);
