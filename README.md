@@ -124,7 +124,7 @@ Add to any `Camera2d` or `Camera3d` entity to enable the effect.
 | `glitch_intensity` | `0.0` | Auto-updated at runtime by `update_crt_glitch` |
 | `glitch_seed` | `0.0` | Auto-updated at runtime |
 | `glitch_flags` | `0.0` | Auto-updated at runtime (bitmask) |
-| `cover_ui` | `0` | `1` = the effect also covers this camera's UI (see [Render Pipeline Position](#-render-pipeline-position)) |
+| `cover_ui` | `0` | Non-zero = the effect also covers this camera's UI (see [Render Pipeline Position](#-render-pipeline-position)) |
 
 ### `CrtGlitch`
 
@@ -232,33 +232,43 @@ The CRT effect runs as a post-process system in both pipelines:
 
 | Pipeline | Position |
 |----------|----------|
-| `Core2d` | `PostProcess` set (after bloom/tonemapping, before egui) |
-| `Core3d` | `PostProcess` set (after bloom/tonemapping) |
+| `Core2d` | `PostProcess` set, after bloom/tonemapping |
+| `Core3d` | `PostProcess` set, after bloom/tonemapping |
 
-By default UI (egui, Bevy UI) is rendered **after** the CRT pass, so the overlay is not affected by the effect.
-
-To run the effect over the UI too, set `cover_ui: 1` on the camera's `CrtSettings`. That camera then skips the pass above and is handled by `CrtCoverUiSystems`, a render set placed after `PostProcess` and before upscaling. The crate does not know which UI library you use, so order the set after your UI render system:
-
-Use the schedule matching the camera: `Core2d` for `Camera2d`, `Core3d` for `Camera3d` (both if you have both).
+With the `egui` feature, egui is drawn **after** the CRT pass, so its panels are not affected. Bevy UI (`ui_pass`) already runs after `PostProcess`. Without the `egui` feature the crate does not order itself against egui, so egui may or may not get the effect; enable the feature or add the order yourself:
 
 ```rust
-use bevy::core_pipeline::{Core2d, Core3d};
+render_app.configure_sets(Core2d, Core2dSystems::PostProcess.before(bevy_egui::render::egui_pass));
+```
+
+To run the effect over the UI too, set `cover_ui` to a non-zero value on the camera's `CrtSettings`. That camera then skips the pass above and is handled by `CrtCoverUiSystems`, a render set placed after `PostProcess` and before upscaling. The crate orders that set after the UI passes it knows, in both `Core2d` and `Core3d`:
+
+| Feature | Covers | Notes |
+|---------|--------|-------|
+| `bevy_ui` | Bevy UI (`ui_pass`) | On by default (part of `native` and `web`). Pulls bevy's `bevy_ui_render` feature. |
+| `egui` | `bevy_egui` (`egui_pass`) | Off by default. Pulls `bevy_egui`. |
+
+```toml
+bevy_retro_shaders = { version = "0.2", features = ["egui"] }
+```
+
+With `default-features = false`, enable `bevy_ui` yourself: turning on bevy's `bevy_ui_render` alone does not order the set. For another UI library, order the set after its render system, in the schedule matching the camera (`Core2d` for `Camera2d`, `Core3d` for `Camera3d`):
+
+```rust
+use bevy::core_pipeline::Core2d;
 use bevy::render::RenderApp;
 use bevy_retro_shaders::CrtCoverUiSystems;
 
 if let Some(render_app) = app.get_sub_app_mut(RenderApp) {
-    // Camera3d + bevy_egui:
-    render_app.configure_sets(Core3d, CrtCoverUiSystems.after(bevy_egui::render::egui_pass));
-    // Camera2d + Bevy UI:
-    render_app.configure_sets(Core2d, CrtCoverUiSystems.after(bevy::ui_render::ui_pass));
+    render_app.configure_sets(Core2d, CrtCoverUiSystems.after(my_ui_pass));
 }
 ```
 
-If `cover_ui` is set but the set is not ordered after your UI system, the UI may or may not be covered from one run to the next. Using both egui and Bevy UI? Order it after both passes.
-
 Only UI drawn on the camera carrying `CrtSettings` is covered. Bevy UI goes to the highest-order camera by default: with a separate UI camera on top, put `CrtSettings` there or point the UI at the CRT camera with `UiTargetCamera`.
 
-Toggling `cover_ui` at runtime is fine; the ordering itself is fixed when the app is built. Input is not remapped: with `curvature` above zero, clicks land where the UI is drawn without distortion.
+Toggling `cover_ui` at runtime is fine; the ordering itself is fixed when the app is built.
+
+> ⚠️ Input is not remapped. With `cover_ui` and `curvature` above zero, the UI is drawn distorted but clicks still hit the undistorted positions, so clicks near the edges miss. Keep `curvature` at `0.0` on cameras whose UI must stay clickable.
 
 ---
 
@@ -266,10 +276,12 @@ Toggling `cover_ui` at runtime is fine; the ordering itself is fixed when the ap
 
 ```toml
 [features]
-default = ["crt"]
-crt     = []                       # CRT effect (always included)
-jpeg    = ["bevy/jpeg"]            # JPEG image support
-hot_reload = ["bevy/file_watcher"] # Asset hot-reloading
+default = ["crt", "jpeg", "native"]
+crt     = []                        # CRT effect (always included)
+jpeg    = ["bevy/jpeg"]             # JPEG image support
+hot_reload = ["bevy/file_watcher"]  # Asset hot-reloading
+bevy_ui = ["bevy/bevy_ui_render"]   # Order the cover-UI pass after Bevy UI (in native/web)
+egui    = ["dep:bevy_egui"]         # Order the CRT passes around egui
 ```
 
 ---

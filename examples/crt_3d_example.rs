@@ -6,10 +6,9 @@ use bevy::{
     core_pipeline::tonemapping::Tonemapping,
     post_process::bloom::{Bloom, BloomCompositeMode, BloomPrefilter},
     prelude::*,
-    render::RenderApp,
 };
 use bevy_egui::{egui, EguiContexts, EguiPlugin, EguiPrimaryContextPass};
-use bevy_retro_shaders::{CrtCoverUiSystems, CrtGlitch, CrtPlugin, CrtSettings};
+use bevy_retro_shaders::{CrtGlitch, CrtPlugin, CrtSettings};
 
 #[cfg(target_arch = "wasm32")]
 use wasm_bindgen::prelude::*;
@@ -171,24 +170,6 @@ pub fn main_wasm() {
     run_app();
 }
 
-struct EguiAfterCrtPlugin;
-impl Plugin for EguiAfterCrtPlugin {
-    fn build(&self, app: &mut App) {
-        let Some(render_app) = app.get_sub_app_mut(RenderApp) else {
-            return;
-        };
-        render_app.configure_sets(
-            bevy::core_pipeline::Core3d,
-            bevy::core_pipeline::Core3dSystems::PostProcess.before(bevy_egui::render::egui_pass),
-        );
-        // Cameras with `cover_ui` set: run CRT after egui so the panels get the effect too.
-        render_app.configure_sets(
-            bevy::core_pipeline::Core3d,
-            CrtCoverUiSystems.after(bevy_egui::render::egui_pass),
-        );
-    }
-}
-
 fn run_app() {
     #[cfg(not(target_arch = "wasm32"))]
     let window_plugin = WindowPlugin {
@@ -225,7 +206,6 @@ fn run_app() {
 
     app.add_plugins(EguiPlugin::default())
         .add_plugins(CrtPlugin)
-        .add_plugins(EguiAfterCrtPlugin)
         .insert_resource(CrtState::default())
         .add_systems(Startup, setup)
         .add_systems(EguiPrimaryContextPass, ui_controls)
@@ -419,7 +399,9 @@ fn ui_controls(
                 ui.add(egui::Slider::new(&mut state.vignette, 0.0..=1.0).text("Vignette"));
                 ui.add(egui::Slider::new(&mut state.scanlines, 0.0..=1.0).text("Scanlines"));
                 ui.add(egui::Slider::new(&mut state.noise, 0.0..=0.25).text("Noise / Grain"));
-                ui.checkbox(&mut state.cover_ui, "Cover UI");
+                ui.checkbox(&mut state.cover_ui, "Cover UI").on_hover_text(
+                    "Input is not remapped: with curvature > 0, clicks near the edges miss the distorted widgets",
+                );
             }
         });
 
