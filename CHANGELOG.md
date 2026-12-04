@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/Kodaskills/bevy_retro_shaders/compare/bevy_retro_shaders-v0.2.1...bevy_retro_shaders-v0.3.0) (2026-12-04)
+
+
+### ⚠ BREAKING CHANGES
+
+* upgrade to bevy 0.20.1 and bevy_egui 0.43.1 ([#38](https://github.com/Kodaskills/bevy_retro_shaders/issues/38))
+
+### Features
+
+* upgrade to bevy 0.20.1 and bevy_egui 0.43.1 ([#38](https://github.com/Kodaskills/bevy_retro_shaders/issues/38)) ([a7c9130](https://github.com/Kodaskills/bevy_retro_shaders/commit/a7c91308430cd1a8ab3c471e9a81b03979ef6cb7))
+
 ## [0.2.1](https://github.com/Kodaskills/bevy_retro_shaders/compare/bevy_retro_shaders-v0.2.0...bevy_retro_shaders-v0.2.1) (2026-12-03)
 
 
