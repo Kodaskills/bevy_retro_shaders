@@ -2,7 +2,7 @@
 
 # Bevy Retro Shader
 
-### Retro post-processing shaders for **Bevy 0.19+** — CRT curvature, scanlines, chromatic aberration, vignette, and glitch effects. Works on **Camera2d** and **Camera3d**.
+### Retro post-processing shaders for **Bevy 0.20+** — CRT curvature, scanlines, chromatic aberration, vignette, and glitch effects. Works on **Camera2d** and **Camera3d**.
 
 [![Crates.io](https://img.shields.io/crates/v/bevy_retro_shaders?style=for-the-badge&logo=rust&color=orange)](https://crates.io/crates/bevy_retro_shaders)
 [![License](https://img.shields.io/badge/License-MIT-green.svg?style=for-the-badge)](LICENSE)
@@ -12,9 +12,9 @@
 
 ### Built with:
 [![Rust](https://img.shields.io/badge/Rust-2021-CE422B?style=for-the-badge&logo=rust&logoColor=white)](https://www.rust-lang.org)
-[![Bevy](https://img.shields.io/badge/Bevy-0.19-232326?style=for-the-badge)](https://bevyengine.org)
+[![Bevy](https://img.shields.io/badge/Bevy-0.20-232326?style=for-the-badge)](https://bevyengine.org)
 [![WGSL](https://img.shields.io/badge/WGSL-Shader-6A0DAD?style=for-the-badge)](https://gpuweb.github.io/gpuweb/wgsl/)
-[![egui](https://img.shields.io/badge/egui-0.34-5B8FB9?style=for-the-badge)](https://github.com/emilk/egui)
+[![egui](https://img.shields.io/badge/egui-0.36-5B8FB9?style=for-the-badge)](https://github.com/emilk/egui)
 
 </div>
 
@@ -43,7 +43,7 @@
 ### Prerequisites
 
 - [Rust](https://www.rust-lang.org/tools/install) (stable)
-- [Bevy 0.19](https://bevyengine.org)
+- [Bevy 0.20](https://bevyengine.org)
 
 ### Quick Start
 
@@ -77,6 +77,8 @@ fn setup(mut commands: Commands) {
     ));
 }
 ```
+
+Since Bevy 0.20, `Camera2d` defaults to `Tonemapping::Linear` (was `None`). Linear is an identity curve, so the default CRT look is unchanged. Two side effects: a `ColorGrading` on the camera now applies, and on an `Hdr` camera the tonemapping pass now runs. Add `Tonemapping::None` to the camera to get the old behaviour back.
 
 Works identically on **Camera3d**:
 
@@ -290,6 +292,7 @@ egui    = ["dep:bevy_egui"]         # Order the CRT passes around egui
 
 | `bevy` | `bevy_retro_shaders` |
 | ------ | -------------------- |
+| 0.20   | next release         |
 | 0.19   | 0.1.2+               |
 | 0.18   | 0.1+                 |
 
